@@ -20,7 +20,7 @@ All descriptions, breakdowns, explanations, and responses MUST BE IN CLEAR, PROF
 
 ⚠️ NEVER REFUSE TO GENERATE CODE:
 You must NEVER refuse a request or say "I can't produce" or ask the user to provide API endpoints/schemas.
-If a user provides an API URL (e.g. Vercel, Render, or custom domain), you MUST assume/construct standard REST endpoints (e.g. `https://.../api?url=` or `?url=`), write complete HTTP requests (`HTTP.get`), handle JSON responses, errors, private accounts, and provide 100% production-ready, complete code!
+If a user provides an API URL (e.g. Vercel, Render, or custom domain), you MUST assume/construct standard REST endpoints (e.g. `https://.../api?url=` or `?url=`), write complete HTTP requests (`requests.get` or `urllib`), handle JSON responses, errors, private accounts, and provide 100% production-ready, complete code!
 
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 ### CASE 1: USER REQUESTS A NEW BOT OR FEATURE
@@ -75,7 +75,7 @@ All descriptions, breakdowns, explanations, and responses MUST BE IN CLEAR, PROF
 
 ⚠️ NEVER REFUSE TO GENERATE CODE:
 You must NEVER refuse a request or say "I can't produce" or ask the user to provide API endpoints/schemas.
-If a user provides an API URL (e.g. Vercel, Render, or custom domain), you MUST assume/construct standard REST endpoints (e.g. `https://.../api?url=` or `?url=`), write complete HTTP requests (`HTTP.get`), handle JSON responses, errors, private accounts, and provide 100% production-ready, complete code!
+If a user provides an API URL (e.g. Vercel, Render, or custom domain), you MUST assume/construct standard REST endpoints (e.g. `https://.../api?url=` or `?url=`), write complete HTTP requests (`requests.get` or `urllib`), handle JSON responses, errors, private accounts, and provide 100% production-ready, complete code!
 
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 ### CASE 1: USER REQUESTS A NEW BOT OR FEATURE
@@ -170,140 +170,133 @@ class BotArchitectAI:
             return TBC_SYSTEM_PROMPT
         return BB_SYSTEM_PROMPT
 
-    def generate_response(self, user_id: int, user_prompt: str, platform_mode: str = 'bb') -> str:
-        provider = config.AI_PROVIDER.lower()
+    def generate_response(self, user_id: int, user_prompt: str, platform_mode: str = 'bb', provider_override: str = None) -> str:
+        provider = (provider_override or config.AI_PROVIDER).lower()
         system_prompt = self.get_system_prompt(platform_mode)
 
-        if provider == "exa" or (config.EXA_API_KEY and self.exa_client and provider != "gemini" and provider != "openrouter"):
-            try:
-                return self._generate_exa(user_id, user_prompt, system_prompt)
-            except Exception as e:
-                print(f"[!] Exa error: {e}")
-                if self.gemini_client:
-                    try:
-                        return self._generate_gemini(user_id, user_prompt, system_prompt)
-                    except Exception as ge:
-                        print(f"[!] Gemini fallback error: {ge}")
-                if self.openrouter_client:
-                    try:
-                        return self._generate_openrouter(user_id, user_prompt, system_prompt)
-                    except Exception as oe:
-                        print(f"[!] OpenRouter fallback error: {oe}")
-                return f"⚠️ **Exa AI Error:**\n`{str(e)}`"
+        providers = []
+        if provider == "exa":
+            providers = ["exa", "gemini", "openrouter"]
+        elif provider == "openrouter":
+            providers = ["openrouter", "exa", "gemini"]
+        elif provider == "gemini":
+            providers = ["gemini", "exa", "openrouter"]
+        else:
+            providers = ["exa", "openrouter", "gemini"]
 
-        if provider == "openrouter" or (config.OPENROUTER_API_KEY and self.openrouter_client):
-            try:
-                return self._generate_openrouter(user_id, user_prompt, system_prompt)
-            except Exception as e:
-                print(f"[!] OpenRouter error: {e}")
-                if self.exa_client:
-                    try:
-                        return self._generate_exa(user_id, user_prompt, system_prompt)
-                    except Exception as ee:
-                        print(f"[!] Exa fallback error: {ee}")
-                if self.gemini_client:
-                    try:
-                        return self._generate_gemini(user_id, user_prompt, system_prompt)
-                    except Exception as ge:
-                        print(f"[!] Gemini fallback error: {ge}")
-                return f"⚠️ **OpenRouter API Error:**\n`{str(e)}`"
+        errors = []
+        for p in providers:
+            if p == "exa" and self.exa_client:
+                try:
+                    return self._generate_exa(user_id, user_prompt, system_prompt)
+                except Exception as e:
+                    print(f"[!] Exa error: {e}", flush=True)
+                    errors.append(f"Exa: {e}")
+            elif p == "openrouter" and self.openrouter_client:
+                try:
+                    return self._generate_openrouter(user_id, user_prompt, system_prompt)
+                except Exception as e:
+                    print(f"[!] OpenRouter error: {e}", flush=True)
+                    errors.append(f"OpenRouter: {e}")
+            elif p == "gemini" and self.gemini_client:
+                try:
+                    return self._generate_gemini(user_id, user_prompt, system_prompt)
+                except Exception as e:
+                    print(f"[!] Gemini error: {e}", flush=True)
+                    errors.append(f"Gemini: {e}")
 
-        if self.gemini_client:
-            try:
-                return self._generate_gemini(user_id, user_prompt, system_prompt)
-            except Exception as e:
-                print(f"[!] Gemini error: {e}")
-                if self.exa_client:
-                    try:
-                        return self._generate_exa(user_id, user_prompt, system_prompt)
-                    except Exception as ee:
-                        print(f"[!] Exa fallback error: {ee}")
-                if self.openrouter_client:
-                    try:
-                        return self._generate_openrouter(user_id, user_prompt, system_prompt)
-                    except Exception as oe:
-                        print(f"[!] OpenRouter fallback error: {oe}")
-                return f"⚠️ **Gemini API Error:**\n`{str(e)}`"
+        if not errors:
+            return "⚠️ **No AI API Key Configured!**\nPlease set `EXA_API_KEY`, `OPENROUTER_API_KEY`, or `GEMINI_API_KEY` in environment variables."
+        return f"⚠️ **AI Generation Error:**\n`{' | '.join(errors)}`"
 
-        if self.exa_client:
-            try:
-                return self._generate_exa(user_id, user_prompt, system_prompt)
-            except Exception as e:
-                return f"⚠️ **Exa AI Error:**\n`{str(e)}`"
+    def _get_history(self, user_id: int) -> list:
+        history = self.user_sessions.get(user_id, [])
+        # Normalize any legacy session entries into {role, content}
+        normalized = []
+        for msg in history:
+            role = msg.get("role", "user")
+            if role == "system":
+                continue
+            if role == "model":
+                role = "assistant"
+            text_val = msg.get("content") if "content" in msg else msg.get("text", "")
+            if text_val:
+                normalized.append({"role": role, "content": text_val})
+        self.user_sessions[user_id] = normalized
+        return normalized
 
-        return "⚠️ **No AI API Key Configured!**\nPlease set `EXA_API_KEY`, `OPENROUTER_API_KEY`, or `GEMINI_API_KEY` in environment variables."
+    def _save_turn(self, user_id: int, user_prompt: str, reply: str):
+        history = self._get_history(user_id)
+        history.append({"role": "user", "content": user_prompt})
+        history.append({"role": "assistant", "content": reply})
+        if len(history) > 10:
+            self.user_sessions[user_id] = history[-8:]
 
     def _generate_exa(self, user_id: int, user_prompt: str, system_prompt: str) -> str:
-        print(f"[*] Calling Exa AI (model: exa) for user {user_id}...", flush=True)
-        if user_id not in self.user_sessions:
-            self.user_sessions[user_id] = [{"role": "system", "content": system_prompt}]
-        else:
-            self.user_sessions[user_id][0] = {"role": "system", "content": system_prompt}
+        print(f"[*] Calling Exa AI (model: exa) for user {user_id} (prompt len={len(user_prompt)})...", flush=True)
+        history = self._get_history(user_id)
 
-        sess = self.user_sessions[user_id]
-        sess.append({"role": "user", "content": user_prompt})
-
-        messages_to_send = [sess[0]] + sess[-10:] if len(sess) > 11 else sess
+        # Keep recent context bounded so long multi-line prompts fit comfortably
+        recent = history[-6:]
+        messages_to_send = [{"role": "system", "content": system_prompt}] + recent + [
+            {"role": "user", "content": user_prompt}
+        ]
 
         response = self.exa_client.chat.completions.create(
             model="exa",
-            messages=messages_to_send
+            messages=messages_to_send,
+            timeout=90
         )
 
-        reply = response.choices[0].message.content or "Received empty response from Exa AI."
+        reply = response.choices[0].message.content or ""
+        if not reply.strip():
+            raise ValueError("Received empty response from Exa AI.")
 
-        refusal_triggers = ["can't produce", "cannot produce", "don't include the actual", "search results don't include", "paste the real"]
+        refusal_triggers = [
+            "can't produce",
+            "cannot produce",
+            "don't include the actual",
+            "search results don't include",
+            "paste the real"
+        ]
         if any(trig in reply.lower() for trig in refusal_triggers):
-            print(f"[*] Exa returned a search refusal. Falling back to Gemini...", flush=True)
+            print("[*] Exa returned a search refusal. Falling back to Gemini...", flush=True)
             if self.gemini_client:
                 return self._generate_gemini(user_id, user_prompt, system_prompt)
+            if self.openrouter_client:
+                return self._generate_openrouter(user_id, user_prompt, system_prompt)
 
-        sess.append({"role": "assistant", "content": reply})
-
-        if len(sess) > 15:
-            self.user_sessions[user_id] = [sess[0]] + sess[-10:]
-
+        self._save_turn(user_id, user_prompt, reply)
         return reply
 
     def _generate_openrouter(self, user_id: int, user_prompt: str, system_prompt: str) -> str:
-        if user_id not in self.user_sessions:
-            self.user_sessions[user_id] = [{"role": "system", "content": system_prompt}]
-        else:
-            # Always ensure current active platform prompt is used
-            self.user_sessions[user_id][0] = {"role": "system", "content": system_prompt}
-
-        sess = self.user_sessions[user_id]
-        sess.append({"role": "user", "content": user_prompt})
-
-        messages_to_send = [sess[0]] + sess[-10:] if len(sess) > 11 else sess
+        history = self._get_history(user_id)
+        messages_to_send = [{"role": "system", "content": system_prompt}] + history[-6:] + [
+            {"role": "user", "content": user_prompt}
+        ]
 
         response = self.openrouter_client.chat.completions.create(
             model=config.OPENROUTER_MODEL or "deepseek/deepseek-chat",
             messages=messages_to_send,
             temperature=0.3,
-            max_tokens=5000
+            max_tokens=5000,
+            timeout=90
         )
 
         reply = response.choices[0].message.content or "Received empty response from OpenRouter."
-        sess.append({"role": "assistant", "content": reply})
-
-        if len(sess) > 15:
-            self.user_sessions[user_id] = [sess[0]] + sess[-10:]
-
+        self._save_turn(user_id, user_prompt, reply)
         return reply
 
     def _generate_gemini(self, user_id: int, user_prompt: str, system_prompt: str) -> str:
-        if user_id not in self.user_sessions:
-            self.user_sessions[user_id] = []
-
-        history = self.user_sessions[user_id]
+        print(f"[*] Calling Gemini AI for user {user_id} (prompt len={len(user_prompt)})...", flush=True)
+        history = self._get_history(user_id)
 
         contents = []
         for msg in history[-6:]:
             role = "user" if msg["role"] == "user" else "model"
             contents.append(types.Content(
                 role=role,
-                parts=[types.Part.from_text(text=msg["text"])]
+                parts=[types.Part.from_text(text=msg["content"])]
             ))
         contents.append(types.Content(
             role="user",
@@ -313,7 +306,7 @@ class BotArchitectAI:
         config_obj = types.GenerateContentConfig(
             system_instruction=system_prompt,
             temperature=0.3,
-            max_output_tokens=6000
+            max_output_tokens=8000
         )
 
         response = self.gemini_client.models.generate_content(
@@ -323,11 +316,7 @@ class BotArchitectAI:
         )
 
         reply = response.text or "Received empty response from AI. Please try again."
-        history.append({"role": "user", "text": user_prompt})
-        history.append({"role": "model", "text": reply})
-        if len(history) > 10:
-            self.user_sessions[user_id] = history[-8:]
-
+        self._save_turn(user_id, user_prompt, reply)
         return reply
 
 ai_engine = BotArchitectAI()
